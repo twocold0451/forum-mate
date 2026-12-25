@@ -1,10 +1,10 @@
 # ForumMate 隐私政策
 
-最后更新：2026-04-05
+最后更新：2026-12-25
 
 ## 1. 产品说明
 
-ForumMate 是一个面向论坛场景的浏览器辅助工具，目前支持 `2libra.com`、`middlefun.com`、`v2ex.com` 与 `linux.do` 及其相关子域名。
+ForumMate 是一个面向论坛场景的浏览器辅助工具，目前支持 `2libra.com`、`middlefun.com`、`v2ex.com`、`linux.do` 与 `devs.you` 及其相关子域名。
 
 ForumMate 的主要功能包括：
 
@@ -29,9 +29,10 @@ ForumMate 的主要功能包括：
 ForumMate 仅在用户本地存储与功能相关的配置数据，例如：
 
 - 是否启用快速预览
+- 是否启用通知快速查看
 - 是否显示返回顶部按钮
 - 各站点的弹窗宽度
-- V2EX 的屏蔽频道、标题关键字与规则关系
+- V2EX 的屏蔽开关、屏蔽频道、标题关键字与规则关系
 
 在浏览器扩展版本中，这些数据保存在浏览器提供的 `chrome.storage.local` 中。  
 在 Tampermonkey 版本中，这些数据保存在 Tampermonkey 的本地脚本存储中。

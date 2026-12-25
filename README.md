@@ -1,6 +1,6 @@
 # ForumMate (论坛增强助手)
 
-ForumMate 是一个面向论坛场景的浏览器辅助工具。当前已支持 [2libra.com](https://2libra.com/)、[middlefun.com](https://middlefun.com/)、[v2ex.com](https://v2ex.com/) 与 [linux.do](https://linux.do/)（均支持子域名），后续会继续扩展更多论坛。
+ForumMate 是一个面向论坛场景的浏览器辅助工具。当前已支持 [2libra.com](https://2libra.com/)、[middlefun.com](https://middlefun.com/)、[v2ex.com](https://v2ex.com/)、[linux.do](https://linux.do/) 与 [devs.you](https://devs.you/home)（均支持子域名），后续会继续扩展更多论坛。
 
 当前项目已同时支持两种分发形态：
 
@@ -38,12 +38,27 @@ ForumMate 是一个面向论坛场景的浏览器辅助工具。当前已支持 
 
 ForumMate 采用“核心逻辑 + 平台适配层”的结构，方便同时维护油猴脚本和浏览器扩展版本。
 
-- `src/core.js`：站点能力、UI、设置逻辑等核心实现
+- `src/site-config.js`：站点配置、常量与纯函数
+- `src/settings-schema.js`：设置项 schema（默认值、文案、控件与变更类型）
+- `src/settings-store.js`：基于 schema 的设置读写与变更分发
+- `src/settings-ui.js`：共享设置弹窗 UI（内容脚本与扩展 popup 复用）
+- `src/preview.js`、`src/notifications.js`、`src/back-to-top.js`、`src/topics.js`：各功能模块
+- `src/styles.js`、`src/loading.js`、`src/filter.js`、`src/dom-utils.js`：样式、加载动画与通用工具
+- `src/main.js`：内容脚本初始化入口
 - `src/adapter-tampermonkey.js`：Tampermonkey 适配层
 - `src/adapter-extension.js`：浏览器扩展适配层
-- `build.js`：构建脚本，输出油猴脚本与扩展产物
+- `src/popup.js` / `src/popup.html`：扩展 popup 入口与模板
+- `build.js`：构建脚本，按模块拼接生成油猴脚本与扩展产物
+- `tests/`：单元测试与构建产物检查
+- `scripts/verify-build.js`：构建产物同步与语法校验脚本
 - `dist-extension/`：浏览器扩展构建产物
 - `forummate-tampermonkey.user.js`：油猴脚本构建产物
+
+### 开发与校验
+
+- `npm run build`：重新生成油猴脚本与扩展产物
+- `npm test`：运行单元测试与运行时冒烟测试
+- `npm run verify`：校验构建产物是否与源码同步且可正常解析
 
 ## 🌐 支持的网站
 
@@ -67,6 +82,7 @@ ForumMate 采用“核心逻辑 + 平台适配层”的结构，方便同时维�
 
 #### 功能说明
 - **快速预览**：点击标题在弹窗中预览内容。
+- **屏蔽总开关**：需先在设置中开启 `屏蔽指定频道帖子`（默认关闭），再配置下面的子规则。
 - **频道屏蔽**：可按频道中文名或英文 slug 屏蔽帖子，支持多个频道。
 - **频道/标题独立屏蔽**：`屏蔽频道` 与 `标题关键字` 都可单独生效，不再要求必须同时填写。
 - **规则关系可选**：当两项都填写时，可在设置里选择 `and` 或 `or` 关系决定命中方式。
@@ -79,9 +95,16 @@ ForumMate 采用“核心逻辑 + 平台适配层”的结构，方便同时维�
 - **快速预览**：点击标题在弹窗中预览内容。
 - **返回顶部按钮**：滚动后显示悬浮按钮。
 
+### [devs.you](https://devs.you/home)
+- 当前能力：点击标题快速查看、返回顶部按钮
+
+#### 功能说明
+- **快速预览**：点击帖子标题或帖子链接在弹窗中预览内容。
+- **返回顶部按钮**：滚动后显示悬浮按钮。
+
 ## ⚙️ 设置说明
 
-- 设置项按站点分组展示（2libra / middlefun / v2ex / linux.do）。
+- 设置项按站点分组展示（2libra / middlefun / v2ex / linux.do / devs.you）。
 - 默认行为为：**当前访问站点展开，其他站点折叠**。
 - 支持站点分组手动展开/收起。
 - 支持按站点分别设置预览弹窗宽度。

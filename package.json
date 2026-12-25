@@ -1,9 +1,11 @@
 {
   "name": "forummate",
-  "version": "1.10.3",
+  "version": "1.10.6",
   "description": "ForumMate 论坛增强助手",
   "scripts": {
-    "build": "node build.js"
+    "build": "node build.js",
+    "test": "node --test",
+    "verify": "node scripts/verify-build.js"
   },
   "author": "twocold0451",
   "license": "MIT"

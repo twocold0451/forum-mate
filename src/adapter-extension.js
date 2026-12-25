@@ -2,28 +2,7 @@
 const _extensionStorageCache = {};
 
 const ForumMateAdapter = {
-    getValue: (key, defaultValue) => {
-        if (Object.prototype.hasOwnProperty.call(_extensionStorageCache, key)) {
-            return _extensionStorageCache[key];
-        }
-        return defaultValue;
-    },
-    setValue: (key, value) => {
-        _extensionStorageCache[key] = value;
-        chrome.storage.local.set({ [key]: value });
-    },
-    registerMenuCommand: (name, fn) => {
-        // In the extension, we can expose a way to trigger the menu.
-        // For example, by listening to messages from the background script or a popup.
-        chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-            if (request.action === 'open_settings') {
-                fn();
-            }
-        });
-    },
-    
-    // Asynchronous initialization for extension
-    _init: async function(callback) {
+    init: (callback) => {
         if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
             chrome.storage.local.get(null, (data) => {
                 Object.assign(_extensionStorageCache, data);
@@ -43,5 +22,24 @@ const ForumMateAdapter = {
         } else {
             callback();
         }
+    },
+    getValue: (key, defaultValue) => {
+        if (Object.prototype.hasOwnProperty.call(_extensionStorageCache, key)) {
+            return _extensionStorageCache[key];
+        }
+        return defaultValue;
+    },
+    setValue: (key, value) => {
+        _extensionStorageCache[key] = value;
+        chrome.storage.local.set({ [key]: value });
+    },
+    registerMenuCommand: (name, fn) => {
+        // In the extension, settings are opened from the popup.
+        // Keep the adapter API compatible with the Tampermonkey version.
+        chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+            if (request.action === 'open_settings') {
+                fn();
+            }
+        });
     }
 };

@@ -1,44 +1,120 @@
 const fs = require('fs');
 const path = require('path');
 
-const corePath = path.join('src', 'core.js');
-const tmAdapterPath = path.join('src', 'adapter-tampermonkey.js');
-const extAdapterPath = path.join('src', 'adapter-extension.js');
-const appreciationImagePath = 'wx_appreciation_code.jpg';
-const extensionIconSizes = [16, 32, 48, 128];
-const brandingDir = path.join('assets', 'branding', 'png');
+const rootDir = __dirname;
+const packageJson = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf-8'));
+const version = packageJson.version;
+const { SITE_CONFIG_LIST } = require(path.join(rootDir, 'src', 'site-config.js'));
 
-const coreSrc = fs.readFileSync(corePath, 'utf-8');
-const tmAdapterSrc = fs.readFileSync(tmAdapterPath, 'utf-8');
-const extAdapterSrc = fs.readFileSync(extAdapterPath, 'utf-8');
-const appreciationImageDataUrl = `data:image/jpeg;base64,${fs.readFileSync(appreciationImagePath).toString('base64')}`;
-const compiledCoreSrc = coreSrc.replace(/__FORUMMATE_APPRECIATION_IMAGE_DATA_URL__/g, appreciationImageDataUrl);
+const tmAdapterPath = path.join(rootDir, 'src', 'adapter-tampermonkey.js');
+const extAdapterPath = path.join(rootDir, 'src', 'adapter-extension.js');
+const appreciationImagePath = path.join(rootDir, 'wx_appreciation_code.jpg');
+const extensionIconSizes = [16, 32, 48, 128];
+const brandingDir = path.join(rootDir, 'assets', 'branding', 'png');
+
+const CORE_MODULES = [
+    'src/site-config.js',
+    'src/settings-schema.js',
+    'src/filter.js',
+    'src/dom-utils.js',
+    'src/loading.js',
+    'src/styles.js',
+    'src/settings-store.js',
+    'src/settings-ui.js',
+    'src/preview.js',
+    'src/notifications.js',
+    'src/back-to-top.js',
+    'src/topics.js',
+    'src/main.js'
+];
+
+const POPUP_MODULES = [
+    'src/site-config.js',
+    'src/settings-schema.js',
+    'src/styles.js',
+    'src/settings-store.js',
+    'src/settings-ui.js',
+    'src/popup.js'
+];
+
+function readProjectFile(relativePath) {
+    return fs.readFileSync(path.join(rootDir, relativePath), 'utf-8');
+}
+
+function buildMatchPatterns(scheme) {
+    const patterns = [];
+    SITE_CONFIG_LIST.forEach(siteConfig => {
+        siteConfig.domains.forEach(domain => {
+            patterns.push(`${scheme}://${domain}/*`);
+            patterns.push(`${scheme}://*.${domain}/*`);
+        });
+    });
+    return Array.from(new Set(patterns));
+}
+
+function compilePlaceholders(source) {
+    const appreciationImageDataUrl = `data:image/jpeg;base64,${fs.readFileSync(appreciationImagePath).toString('base64')}`;
+    return source
+        .replace(/__FORUMMATE_VERSION__/g, version)
+        .replace(/__FORUMMATE_APPRECIATION_IMAGE_DATA_URL__/g, appreciationImageDataUrl);
+}
+
+function assertNoPlaceholders(source, label) {
+    const unresolved = source.match(/__FORUMMATE_[A-Z_]+__/);
+    if (unresolved) {
+        throw new Error(`Unresolved placeholder in ${label}: ${unresolved[0]}`);
+    }
+}
+
+function wrapCore(source) {
+    return `(function() {\n'use strict';\n${source}\n})();\n`;
+}
+
+function buildModuleBundle(modulePaths, label) {
+    const source = modulePaths
+        .map(modulePath => readProjectFile(modulePath))
+        .join('\n\n');
+    const compiled = compilePlaceholders(source);
+    assertNoPlaceholders(compiled, label);
+    return wrapCore(compiled);
+}
 
 // Ensure directories exist
-['src', 'dist-extension', 'dist-extension/icons'].forEach(dir => {
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+['dist-extension', 'dist-extension/icons'].forEach(dir => {
+    const absoluteDir = path.join(rootDir, dir);
+    if (!fs.existsSync(absoluteDir)) fs.mkdirSync(absoluteDir, { recursive: true });
 });
 
+const coreBundle = buildModuleBundle(CORE_MODULES, 'core bundle');
+const popupBundle = buildModuleBundle(POPUP_MODULES, 'popup bundle');
+
 // 1. Build Tampermonkey Userscript
-const tmOutput = `${tmAdapterSrc}\n\n${compiledCoreSrc}`;
-fs.writeFileSync('forummate-tampermonkey.user.js', tmOutput, 'utf-8');
+let tmAdapterSrc = readProjectFile('src/adapter-tampermonkey.js');
+if (!tmAdapterSrc.includes('__FORUMMATE_VERSION__') || !tmAdapterSrc.includes('// __FORUMMATE_MATCH_LINES__')) {
+    throw new Error('Missing userscript header placeholders in src/adapter-tampermonkey.js');
+}
+const tmMatchLines = buildMatchPatterns('https')
+    .map(pattern => `// @match        ${pattern}`)
+    .join('\n');
+tmAdapterSrc = tmAdapterSrc
+    .replace(/__FORUMMATE_VERSION__/g, version)
+    .replace('// __FORUMMATE_MATCH_LINES__', tmMatchLines);
+const tmOutput = `${tmAdapterSrc}\n\n${coreBundle}`;
+assertNoPlaceholders(tmOutput, 'forummate-tampermonkey.user.js');
+fs.writeFileSync(path.join(rootDir, 'forummate-tampermonkey.user.js'), tmOutput, 'utf-8');
 console.log('✅ Built forummate-tampermonkey.user.js');
 
 // 2. Build Extension Content Script
-let extCore = compiledCoreSrc;
-// Export openSettingsModal to window for popup access
-extCore = extCore.replace('function openSettingsModal(forcedHostname)', 'window.openForumMateSettings = openSettingsModal; function openSettingsModal(forcedHostname)');
-extCore = extCore.replace(/\(function\s*\(\)\s*\{/, 'ForumMateAdapter._init(function() {');
-extCore = extCore.replace(/\}\)\(\);\s*$/, '});');
-const extOutput = `${extAdapterSrc}\n\n${extCore}`;
-fs.writeFileSync(path.join('dist-extension', 'content.js'), extOutput, 'utf-8');
+const extAdapterSrc = readProjectFile('src/adapter-extension.js');
+const extOutput = `${extAdapterSrc}\n\n${coreBundle}`;
+fs.writeFileSync(path.join(rootDir, 'dist-extension', 'content.js'), extOutput, 'utf-8');
 console.log('✅ Built dist-extension/content.js');
 
 // 3. Copy extension icons
 for (const size of extensionIconSizes) {
     const iconFileName = `forummate-icon-${size}.png`;
     const sourcePath = path.join(brandingDir, iconFileName);
-    const targetPath = path.join('dist-extension', 'icons', iconFileName);
+    const targetPath = path.join(rootDir, 'dist-extension', 'icons', iconFileName);
 
     if (!fs.existsSync(sourcePath)) {
         throw new Error(`Missing extension icon asset: ${sourcePath}`);
@@ -52,8 +128,8 @@ console.log('✅ Copied dist-extension/icons assets');
 const manifest = {
     "manifest_version": 3,
     "name": "ForumMate 论坛增强助手",
-    "version": "1.10.3",
-    "description": "面向论坛场景的浏览器辅助工具，支持 2libra.com、middlefun.com、v2ex.com 与 linux.do。",
+    "version": version,
+    "description": "面向论坛场景的浏览器辅助工具，支持 2libra.com、middlefun.com、v2ex.com、linux.do 与 devs.you。",
     "icons": {
         "16": "icons/forummate-icon-16.png",
         "32": "icons/forummate-icon-32.png",
@@ -63,15 +139,10 @@ const manifest = {
     "permissions": ["storage", "activeTab"],
     "content_scripts": [
         {
-            "matches": [
-                "*://*.2libra.com/*",
-                "*://*.middlefun.com/*",
-                "*://*.v2ex.com/*",
-                "*://linux.do/*",
-                "*://*.linux.do/*"
-            ],
+            "matches": buildMatchPatterns('*'),
             "js": ["content.js"],
-            "run_at": "document_idle"
+            "run_at": "document_idle",
+            "all_frames": true
         }
     ],
     "action": {
@@ -85,101 +156,18 @@ const manifest = {
     }
 };
 
-fs.writeFileSync(path.join('dist-extension', 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf-8');
+fs.writeFileSync(
+    path.join(rootDir, 'dist-extension', 'manifest.json'),
+    JSON.stringify(manifest, null, 2),
+    'utf-8'
+);
 console.log('✅ Built dist-extension/manifest.json');
 
-// 5. Create popup.html
-const popupHtml = `<!DOCTYPE html>
-<html style="overflow: hidden;">
-<head>
-    <meta charset="UTF-8">
-    <style>
-        html, body { 
-            margin: 0 !important; 
-            padding: 0 !important; 
-            width: 480px; 
-            height: 600px; 
-            overflow: hidden !important; 
-            background: #fff;
-        }
-        
-        #forummate-settings-modal {
-            position: fixed !important;
-            inset: 0 !important;
-            width: 100% !important;
-            height: 100% !important;
-            background: transparent !important;
-            display: flex !important;
-            flex-direction: column !important;
-            opacity: 1 !important;
-            pointer-events: auto !important;
-            z-index: 1 !important;
-            padding: 0 !important;
-        }
-        
-        #forummate-settings-modal .settings-panel {
-            width: 100% !important;
-            height: 100% !important;
-            max-height: 100% !important;
-            border-radius: 0 !important;
-            box-shadow: none !important;
-            border: none !important;
-            display: flex !important;
-            flex-direction: column !important;
-            margin: 0 !important;
-        }
+// 5. Copy popup.html
+fs.copyFileSync(path.join(rootDir, 'src', 'popup.html'), path.join(rootDir, 'dist-extension', 'popup.html'));
+console.log('✅ Built dist-extension/popup.html');
 
-        #forummate-settings-modal .settings-body {
-            flex: 1 !important;
-            overflow-y: auto !important;
-            padding: 12px 16px 24px 16px !important;
-        }
-
-        #forummate-settings-modal .settings-header {
-            padding: 12px 16px !important;
-        }
-
-        #forummate-settings-modal .btn-close-settings {
-            display: none !important;
-        }
-        
-        #forummate-settings-modal .settings-footer {
-            margin-top: auto !important;
-            background: #f9fafb !important;
-            border-top: 1px solid rgba(0, 0, 0, 0.05) !important;
-            padding: 10px 16px !important;
-        }
-    </style>
-</head>
-<body style="overflow: hidden;">
-    <script src="content.js"></script>
-    <script src="popup.js"></script>
-</body>
-</html>`;
-fs.writeFileSync(path.join('dist-extension', 'popup.html'), popupHtml, 'utf-8');
-
-// 6. Create popup.js (Enhanced to detect active tab hostname)
-const popupJs = `
-chrome.tabs.query({active: true, currentWindow: true}, (tabs) => {
-    let hostname = null;
-    const activeTab = tabs[0];
-    if (activeTab && activeTab.url) {
-        try {
-            const url = new URL(activeTab.url);
-            hostname = url.hostname;
-        } catch (e) {}
-    }
-
-    // Ensure settings are loaded and then open the modal with hostname context
-    const tryOpen = () => {
-        if (window.openForumMateSettings) {
-            window.openForumMateSettings(hostname);
-        } else {
-            setTimeout(tryOpen, 20);
-        }
-    };
-    tryOpen();
-});
-`;
-fs.writeFileSync(path.join('dist-extension', 'popup.js'), popupJs, 'utf-8');
-console.log('✅ Built dist-extension popup files (Context-Aware)');
+// 6. Build popup.js (shared settings UI only)
+const popupOutput = `${extAdapterSrc}\n\n${popupBundle}`;
+fs.writeFileSync(path.join(rootDir, 'dist-extension', 'popup.js'), popupOutput, 'utf-8');
+console.log('✅ Built dist-extension/popup.js');
